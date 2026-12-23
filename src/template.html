@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TSHCMC Spelling Bee 單字遊戲</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a game-show screen. Tabi's sky panel on the left, one big task on the right, score dock along the bottom. */
+:root{
+  color-scheme: light;
+  --bg:#E9F0FF;
+  --card:#FFFFFF;
+  --sky:#D5E3FF;
+  --ink:#27264A;
+  --muted:#6B6F92;
+  --line:#D6DEF5;
+  --orange:#F5A31A;
+  --orange-deep:#C96F00;
+  --blue:#2F4DB3;
+  --good:#1F9D62;
+  --bad:#E5484D;
+  --display:"Baloo 2","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+  --body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{font-size:22px}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-weight:700;font-size:28px;line-height:1.5}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+img{max-width:100%}
+
+/* 注音：直排在字的右邊 */
+.zc{display:inline-flex;align-items:center;white-space:nowrap}
+.zy{writing-mode:vertical-rl;text-orientation:upright;font-size:.42em;line-height:1;font-weight:500;letter-spacing:0;position:relative;padding-right:.6em;margin-left:.12em;opacity:.9;user-select:none;font-family:var(--body)}
+.zy b{position:absolute;right:-.1em;bottom:.15em;font-weight:500;writing-mode:horizontal-tb;font-size:1.15em;line-height:1}
+.zy b.l{right:auto;left:0;width:1em;text-align:center;bottom:auto;top:-.62em}
+
+.app{max-width:1360px;height:100%;margin:0 auto;padding:12px 20px 16px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:12px}
+.top img{width:56px}
+.top h1{font-family:var(--display);font-weight:800;font-size:1.6rem;line-height:1;margin:0;color:var(--orange-deep)}
+.top .school{font-size:.9rem;color:var(--muted);margin-right:auto}
+.round{font-size:1rem;color:var(--blue);background:#fff;border-radius:99px;padding:2px 18px}
+.ghost{background:#fff;border:0;border-radius:99px;padding:2px 16px;font-size:.85rem;color:var(--muted)}
+.ghost:hover{color:var(--bad)}
+
+/* stage */
+.stage{background:var(--card);border-radius:28px;padding:14px;display:grid;grid-template-columns:minmax(200px,30%) minmax(0,1fr);gap:8px;min-height:0;box-shadow:0 8px 0 var(--line)}
+.sky{background:var(--sky);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:14px 14px 0;position:relative;overflow:hidden;min-height:0}
+.sky:after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;background:#9CCB7A;border-radius:60% 60% 0 0/100% 100% 0 0}
+.cat{width:min(78%,250px);display:block;position:relative;z-index:1;margin-bottom:6px}
+.cat,.logo,.top img{height:auto;aspect-ratio:auto}
+.cat{aspect-ratio:293/440}
+.logo{aspect-ratio:300/291}
+.sky{min-width:0;justify-content:flex-start}
+/* the cat is pinned to the grass so it never moves between screens */
+.sky .cat{position:absolute;left:0;right:0;bottom:22px;margin:0 auto;width:min(78%,250px,calc(52vh * .666));z-index:1}
+.sky .logo{width:min(60%,180px)}
+.play{overflow:auto;justify-content:safe center}
+.answer.long{font-size:clamp(2.2rem,4.4vw,3.4rem)}
+.opts .opt{min-height:2.3em}
+.cat.hop{animation:hop .5s}
+.cat.shake{animation:shake .45s}
+@keyframes hop{30%{transform:translateY(-22px) rotate(-3deg)}60%{transform:translateY(0)}80%{transform:translateY(-8px)}}
+@keyframes shake{20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.balloons{width:100%;max-width:290px;display:block;margin-bottom:-20px}
+.bl{transition:transform .35s,opacity .35s;transform-box:fill-box;transform-origin:center}
+.bl.gone{opacity:0;transform:scale(1.7)}
+.bubble{background:#fff;border-radius:20px;padding:6px 22px;position:relative;margin-bottom:16px;font-size:1.1rem}
+.bubble:after{content:"";position:absolute;left:50%;bottom:-10px;margin-left:-10px;border:10px solid transparent;border-top-color:#fff;border-bottom:0}
+.logo{width:min(70%,210px);margin-bottom:auto}
+.crown{width:120px;margin-bottom:-12px;position:relative;z-index:2}
+
+.play{display:flex;flex-direction:column;justify-content:center;gap:26px;padding:12px 26px;min-width:0}
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.turn{display:inline-block;background:var(--c);color:#fff;border-radius:99px;padding:2px 28px;font-size:1.3rem}
+.hint{font-size:3.6rem;line-height:1.3}
+.hint.big{font-size:4.8rem}
+.hint.big .zy{font-size:.34em}
+h2{font-size:1.6rem;line-height:1.4;margin:0}
+
+.btn{background:var(--orange);color:#3A2400;border:0;border-radius:18px;padding:8px 30px;font-size:1.15rem;box-shadow:0 6px 0 var(--orange-deep);transition:transform .08s,box-shadow .08s}
+.btn:active{transform:translateY(5px);box-shadow:0 1px 0 var(--orange-deep)}
+.btn.blue{background:var(--blue);color:#fff;box-shadow:0 6px 0 #1E3382}
+.btn.good{background:var(--good);color:#fff;box-shadow:0 6px 0 #14704A}
+.btn.bad{background:var(--bad);color:#fff;box-shadow:0 6px 0 #A92D31}
+.btn.soft{background:#fff;color:var(--blue);box-shadow:0 0 0 3px var(--line),0 6px 0 3px var(--line)}
+.btn.xl{font-size:1.5rem;padding:12px 44px}
+
+/* word */
+.word{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.tile{width:clamp(40px,5.2vw,70px);height:clamp(54px,6.8vw,88px);border-bottom:7px solid var(--ink);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:clamp(2.2rem,5vw,4rem);line-height:1}
+.tile.sp{border:0;width:clamp(14px,2vw,28px)}
+.tile.sym{border:0;width:auto}
+.tile.miss{color:var(--bad)}
+.tile.pop{animation:pop .3s}
+@keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
+.answer{font-family:var(--display);font-weight:800;font-size:clamp(3rem,7vw,5.4rem);line-height:1;color:var(--blue);letter-spacing:.04em}
+
+.keys{display:grid;grid-template-columns:repeat(13,1fr);gap:8px}
+.key{aspect-ratio:1;border-radius:14px;border:0;background:var(--bg);font-family:var(--display);font-weight:800;font-size:clamp(1.1rem,2.4vw,1.9rem);line-height:1;padding:0;box-shadow:0 4px 0 var(--line)}
+.key:hover:not(:disabled){background:var(--orange);box-shadow:0 4px 0 var(--orange-deep)}
+.key:disabled{box-shadow:none;cursor:default}
+.key.hit{background:var(--good);color:#fff}
+.key.no{background:#fff;color:#C5CAE3;text-decoration:line-through}
+
+.msg{min-height:2.6em;font-size:1.3rem;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.good-t{color:var(--good)} .bad-t{color:var(--bad)}
+.timer{font-family:var(--display);font-weight:800;font-size:2.4rem;line-height:1;min-width:2.4em;text-align:center;padding:8px 12px;border-radius:16px;background:var(--bg);color:var(--blue);font-variant-numeric:tabular-nums;margin-left:auto}
+.timer.low{background:#FFE5E6;color:var(--bad)}
+
+/* setup */
+.lab{font-size:1rem;color:var(--muted);min-width:5.4em}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:0;background:var(--bg);border-radius:99px;padding:2px 20px;font-size:1rem;min-width:2.8em}
+.chip[aria-pressed="true"]{background:var(--blue);color:#fff}
+.chip.n{font-family:var(--display);font-size:1.2rem;padding:2px 24px}
+.names{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1}
+.names div{display:flex;align-items:center;gap:8px;background:var(--bg);border-radius:14px;padding:4px 12px}
+.names input{font-size:1rem;border:0;width:100%;min-width:0;background:transparent}
+.names input:focus{outline:0}
+.names div:focus-within{box-shadow:0 0 0 3px var(--blue)}
+.dot{width:16px;height:16px;border-radius:50%;flex:none;background:var(--c)}
+details{font-size:.9rem}
+summary{cursor:pointer;color:var(--muted);width:max-content;border-radius:8px}
+details .box{display:flex;flex-direction:column;gap:12px;padding:12px 0 0}
+details .chip{font-size:.9rem;padding:1px 14px}
+details .lab{font-size:.9rem}
+.err{color:var(--bad)}
+
+/* score dock */
+.dock{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+.team{background:var(--card);border-radius:20px;padding:6px 14px 8px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;border-bottom:8px solid var(--c);transition:transform .2s;min-width:0}
+.team .nm{font-size:1rem;overflow:hidden;white-space:nowrap}
+.team .sc{font-family:var(--display);font-weight:800;font-size:2.4rem;line-height:1;color:var(--c);font-variant-numeric:tabular-nums;grid-row:span 2}
+.team .ctl{display:flex;gap:6px;align-items:center}
+.pm{width:40px;height:32px;border-radius:10px;border:0;background:var(--bg);line-height:1;font-size:1.1rem;padding:0}
+.pm:hover{background:var(--c);color:#fff}
+.hearts{color:var(--bad);font-size:1.1rem;letter-spacing:1px;margin-left:4px;line-height:1}
+.hearts i{font-style:normal;color:var(--line)}
+.team.active{background:var(--c);color:#fff;transform:translateY(-8px)}
+.team.active .sc{color:#fff}
+.team.active .pm{background:rgba(255,255,255,.9);color:var(--ink)}
+.team.active .hearts{color:#fff}
+.team.active .hearts i{color:rgba(255,255,255,.35)}
+.team.out{opacity:.4}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.opt{display:flex;align-items:center;gap:16px;text-align:left;border:0;border-radius:20px;background:var(--bg);padding:10px 20px;font-size:1.9rem;line-height:1.3;box-shadow:0 5px 0 var(--line);min-height:2.6em}
+.opt>b{font-family:var(--display);font-size:1rem;width:1.8em;height:1.8em;flex:none;display:grid;place-items:center;border-radius:50%;background:#fff;color:var(--blue)}
+.opt:hover:not(:disabled){background:#FFEBB8;box-shadow:0 5px 0 var(--orange)}
+.opt:disabled{cursor:default}
+.opt.right{background:var(--good);color:#fff;box-shadow:0 5px 0 #14704A}
+.opt.wrong{background:var(--bad);color:#fff;box-shadow:0 5px 0 #A92D31}
+.opt.dim{opacity:.45}
+.hidden-word{color:var(--line)}
+.xtag{background:#1F9D62;color:#fff;border-radius:99px;padding:2px 16px;font-size:1rem;flex-basis:100%;max-width:max-content}
+.note{margin:0;font-size:1.1rem;color:var(--muted)}
+.unit{font-size:1rem;color:var(--muted)}
+.go{margin-left:auto;border:0;border-radius:10px;background:var(--c);color:#fff;font-size:.8rem;padding:2px 12px;line-height:1.4}
+.go:hover{filter:brightness(1.1)}
+.now{margin-left:auto;font-size:.8rem;background:rgba(255,255,255,.25);border-radius:10px;padding:2px 12px;line-height:1.4}
+.team .ctl{flex-wrap:nowrap;min-height:34px}
+.team{height:96px;overflow:hidden}
+.team .nm{display:flex;align-items:center;gap:6px}
+.team .sc{align-self:start}
+
+/* end */
+.rank{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-width:620px}
+.rank li{display:flex;align-items:center;gap:14px;background:var(--bg);border-radius:16px;padding:4px 20px}
+.rank li>b{font-family:var(--display);font-size:1.6rem;width:1.2em;color:var(--muted)}
+.rank li.champ{background:#FFEBB8;font-size:1.2rem}
+.rank li.champ>b{color:var(--orange-deep)}
+.rank .pts{margin-left:auto;font-family:var(--display);font-size:1.7rem;color:var(--c);font-variant-numeric:tabular-nums}
+#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+
+.veil{position:fixed;inset:0;background:rgba(39,38,74,.45);display:grid;place-items:center;padding:16px;z-index:5}
+.modal{background:#fff;border-radius:24px;padding:26px;max-width:460px;display:flex;flex-direction:column;gap:18px}
+.modal p{margin:0;font-size:1.1rem}
+
+@media (max-width:820px){
+  .sky .cat{position:relative;bottom:auto;margin:0 0 6px;width:110px}
+  .team{height:auto}
+  .opts{grid-template-columns:1fr}
+  .opt{font-size:1.4rem}
+  html{font-size:16px}
+  body{font-size:20px}
+  .app{height:auto;min-height:100%}
+  .stage{grid-template-columns:1fr}
+  .sky{flex-direction:row;justify-content:center;padding-top:8px}
+  .cat{width:110px}.balloons{max-width:150px;margin:0 -10px 0 0}.logo{width:90px;margin:0 10px 0 0}
+  .play{padding:10px 6px}
+  .keys{grid-template-columns:repeat(9,1fr)}
+  .hint{font-size:2rem}.hint.big{font-size:2.8rem}
+  .names{grid-template-columns:repeat(2,1fr)}
+  .dock{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}
+  .top .school{display:none}.top h1{margin-right:auto}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <img src="__STELE__" width="300" height="291" alt="">
+    <h1>Spelling Bee</h1>
+    <span class="school">{{胡志明市臺灣學校}}</span>
+    <span class="round" id="round"></span>
+    <button class="ghost" data-act="mute" id="muteBtn" aria-label="音效開關" style="white-space:nowrap"></button>
+    <button class="ghost" data-act="askReset" id="resetBtn">{{重新開始}}</button>
+  </header>
+  <main class="stage" id="stage"></main>
+  <section class="dock" id="dock" aria-label="計分板"></section>
+</div>
+<canvas id="confetti" hidden></canvas>
+<div id="modalHost"></div>
+
+<script>
+const DATA = __DATA__;
+const CH = __CHARS__;
+const CAT = "__CAT__";
+const STELE = "__STELE__";
+const COLORS = ['#E5484D','#2F6FDE','#1F9D62','#8E4EC6','#E0559A','#0E8F9C'];
+const NUM = ['一','二','三','四','五','六'];
+const KEY = 'tshcmc-bee-v6';
+const XMAS = DATA.cats.length - 1;   // 聖誕節 words: only mixed into round 2
+const REG = DATA.cats.map((_,i)=>i).filter(i=>i!==XMAS);
+const BALLOONS = 6;
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function mk(ch, z){
+  if(!z) return esc(ch);
+  const light = z[0]==='˙', body = z.replace(/[˙ˊˇˋ]/g,''), tone = (z.match(/[ˊˇˋ]/)||[''])[0];
+  return `<span class="zc">${ch}<span class="zy">${body}${tone?`<b>${tone}</b>`:''}${light?'<b class="l">˙</b>':''}</span></span>`;
+}
+const zh = w => [...w.zh].map((ch,i)=>mk(ch, w.zy[i])).join('');
+const nm = name => [...name].map(ch=>mk(ch, CH[ch])).join('');
+function shuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+const letters = en => en.toLowerCase().replace(/[^a-z]/g,'');
+function speak(text){
+  try{ const u = new SpeechSynthesisUtterance(text); u.lang='en-US'; u.rate=.8; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
+}
+
+/* keep both pictures decoded in memory so screen changes don't make them jump */
+const KEEP = [CAT, STELE].map(src => { const im = new Image(); im.src = src; if(im.decode) im.decode().catch(()=>{}); return im; });
+
+/* ---------- sound effects (made in the browser, no files) ---------- */
+let AC = null;
+function tone(freq, start, dur, type='sine', vol=.25, slideTo=0){
+  const o = AC.createOscillator(), g = AC.createGain(), t0 = AC.currentTime + start;
+  o.type = type; o.frequency.setValueAtTime(freq, t0);
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(AC.destination); o.start(t0); o.stop(t0 + dur + .05);
+}
+function sfx(kind){
+  if(S.mute) return;
+  try{
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if(AC.state === 'suspended') AC.resume();
+    if(kind==='right'){ tone(784,0,.14,'triangle',.3); tone(1175,.1,.22,'triangle',.3); }
+    else if(kind==='wrong'){ tone(220,0,.18,'square',.12,160); tone(150,.16,.3,'square',.12,100); }
+    else if(kind==='word'){ [523,659,784,1047].forEach((f,i)=>tone(f,i*.09,.22,'triangle',.28)); tone(1568,.38,.35,'sine',.18); }
+    else if(kind==='win'){ [523,523,523,659,587,659,784].forEach((f,i)=>tone(f,[0,.13,.26,.42,.62,.76,.92][i],i===6?.6:.16,'triangle',.3)); }
+    else if(kind==='time'){ tone(880,0,.12,'square',.12); tone(880,.2,.12,'square',.12); tone(660,.4,.35,'square',.12); }
+  }catch(e){}
+}
+
+/* ---------- state ---------- */
+function fresh(){
+  return { phase:'setup', n:4, names:NUM.map(x=>`第${x}組`), cats:REG.slice(), xmas:1, hangCount:20, vocCount:10, vocMode:'see', timer:20, lives:3, showHint:true, mute:false,
+    teams:[], hang:null, voc:null, pk:null, used:[], err:'' };
+}
+let S = fresh();
+try{ const saved = JSON.parse(localStorage.getItem(KEY)); if(saved && saved.phase) S = Object.assign(fresh(), saved); }catch(e){}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+let fx = '', tick = null, timeLeft = 0;
+
+/* ---------- game logic ---------- */
+function pool(){ return DATA.words.map((w,i)=>i).filter(i => DATA.words[i].c!==XMAS && S.cats.includes(DATA.words[i].c)); }
+function initTeams(){
+  S.teams = S.names.slice(0,S.n).map((n,i)=>({ name: n.trim() || `第${NUM[i]}組`, color: COLORS[i], score:0, hearts:0, inPk:false }));
+  S.used = []; S.hang = null; S.voc = null; S.pk = null;
+}
+function startVocOnly(){
+  if(!pool().length){ S.err = '{{請先選單字範圍}}'; return render(); }
+  S.err = ''; initTeams(); startVoc();
+}
+function startGame(){
+  const p = pool().filter(i => letters(DATA.words[i].en).length >= 4);
+  if(p.length < 1){ S.err = '{{請先選單字範圍}}'; return render(); }
+  S.err = '';
+  S.teams = S.names.slice(0,S.n).map((n,i)=>({ name: n.trim() || `第${NUM[i]}組`, color: COLORS[i], score:0, hearts:0, inPk:false }));
+  const q = shuffle(p).slice(0, S.hangCount);
+  S.used = q.slice(); S.hang = { queue:q, idx:0 }; S.voc = null; S.pk = null; S.phase = 'hang';
+  loadHang();
+}
+function loadHang(){
+  const h = S.hang;
+  const start = h.idx === 0 ? 0 : ((h.turn ?? -1) + 1) % S.teams.length;
+  Object.assign(h, { guessed:[], wrong:0, turn: start, done:false, msg:'', ok:true });
+  render();
+}
+function guess(ch){
+  const h = S.hang; if(S.phase!=='hang' || h.done || h.guessed.includes(ch)) return;
+  const w = DATA.words[h.queue[h.idx]], L = letters(w.en), t = S.teams[h.turn];
+  h.guessed.push(ch);
+  if(L.includes(ch)){
+    t.score += 1; fx = 'hop'; h.ok = true;
+    if([...L].every(c => h.guessed.includes(c))){ sfx('word'); t.score += 3; h.done = true; h.lastWin = h.turn; h.msg = `${nm(t.name)} {{找出單字}}！+3`; }
+    else { sfx('right'); h.msg = `{{答對了}}！${nm(t.name)} +1　{{繼續猜}}`; }
+  } else {
+    h.wrong++; fx = 'shake'; h.ok = false; sfx('wrong');
+    if(h.wrong >= BALLOONS){ h.done = true; h.msg = '{{氣球飛光了}}！'; }
+    else { h.msg = `{{沒有}} ${ch.toUpperCase()}`; h.turn = (h.turn+1) % S.teams.length; }
+  }
+  render();
+}
+function nextHang(){
+  const h = S.hang; if(!h.done) return;
+  if(h.idx + 1 < h.queue.length){ h.idx++; loadHang(); }
+  else { S.phase = 'vocIntro'; render(); }
+}
+function toPkSetup(){
+  const order = S.teams.map((t,i)=>i).sort((a,b)=> S.teams[b].score - S.teams[a].score);
+  S.teams.forEach((t,i)=> t.inPk = order.indexOf(i) < 2);
+  S.phase = 'pkSetup'; render();
+}
+
+/* ---------- round 2: vocabulary meaning ---------- */
+function startVoc(){
+  const n = S.vocCount;
+  const xp = shuffle(DATA.words.map((_,i)=>i).filter(i=>DATA.words[i].c===XMAS));
+  const k = Math.min(xp.length, S.xmas===2 ? n : S.xmas===1 ? Math.max(1, Math.round(n*0.3)) : 0);
+  let p = pool().filter(i => !S.used.includes(i));
+  if(p.length < n - k) p = pool();
+  const q = shuffle(xp.slice(0,k).concat(shuffle(p).slice(0, n-k)));
+  S.used = S.used.concat(q);
+  S.voc = { queue:q, idx:0, turn: S.hang ? ((S.hang.turn ?? -1) + 1) % S.teams.length : 0 };
+  S.phase = 'voc'; loadVoc();
+}
+function makeOptions(wi){
+  const w = DATA.words[wi];
+  const pick = (cands, out) => { for(const i of shuffle(cands)){ if(out.length>=4) break; if(!out.some(j=>DATA.words[j].zh===DATA.words[i].zh)) out.push(i); } return out; };
+  let out = [wi];
+  out = pick(DATA.words.map((_,i)=>i).filter(i=>DATA.words[i].c===w.c), out);
+  if(out.length < 4) out = pick(DATA.words.map((_,i)=>i), out);
+  return shuffle(out);
+}
+function loadVoc(){
+  const v = S.voc;
+  Object.assign(v, { opts: makeOptions(v.queue[v.idx]), picked:-1, done:false });
+  render();
+  if(S.vocMode==='hear') speak(DATA.words[v.queue[v.idx]].en);
+}
+function answerVoc(k){
+  const v = S.voc; if(S.phase!=='voc' || v.done) return;
+  const t = S.teams[v.turn], ok = v.opts[k] === v.queue[v.idx];
+  v.picked = k; v.done = true; v.ok = ok;
+  t.score += ok ? 2 : -1; fx = ok ? 'hop' : 'shake'; sfx(ok ? 'right' : 'wrong');
+  render();
+}
+function nextVoc(){
+  const v = S.voc; if(!v.done) return;
+  v.turn = (v.turn + 1) % S.teams.length;
+  if(v.idx + 1 < v.queue.length){ v.idx++; loadVoc(); }
+  else toPkSetup();
+}
+function startPk(){
+  if(S.teams.filter(t=>t.inPk).length < 2){ S.err = '{{至少選兩組}}'; return render(); }
+  S.err = '';
+  S.teams.forEach(t => t.hearts = t.inPk ? S.lives : 0);
+  let p = pool().filter(i => !S.used.includes(i)); if(p.length < 5) p = pool();
+  S.pk = { queue: shuffle(p), idx:0, turn: S.teams.findIndex(t=>t.inPk), count:1 };
+  S.phase = 'pk'; loadPk();
+}
+function loadPk(){ Object.assign(S.pk, { judged:false, ok:false }); render(); startTimer(); }
+function alive(){ return S.teams.filter(t=>t.inPk && t.hearts>0); }
+function judge(ok){
+  const k = S.pk; if(S.phase!=='pk' || k.judged) return;
+  const t = S.teams[k.turn];
+  k.judged = true; k.ok = ok;
+  if(ok){ t.score += 2; fx = 'hop'; } else { t.hearts -= 1; fx = 'shake'; }
+  sfx(ok ? 'right' : 'wrong');
+  stopTimer(); render();
+}
+function nextPk(){
+  const k = S.pk; if(!k.judged) return;
+  if(alive().length <= 1) return finish();
+  let i = k.turn; do { i = (i+1) % S.teams.length; } while(!(S.teams[i].inPk && S.teams[i].hearts>0));
+  k.turn = i; k.idx++; k.count++;
+  if(k.idx >= k.queue.length){ k.queue = shuffle(k.queue); k.idx = 0; }
+  loadPk();
+}
+function finish(){ stopTimer(); S.phase = 'end'; render(); confetti(); sfx('win'); }
+function champions(){
+  const a = alive(); const base = a.length ? a : S.teams;
+  const top = Math.max(...base.map(t=>t.score));
+  return a.length === 1 ? a : base.filter(t=>t.score === top);
+}
+
+/* ---------- timer ---------- */
+function startTimer(){
+  stopTimer(); if(!S.timer) return;
+  timeLeft = S.timer; paintTimer();
+  tick = setInterval(()=>{ timeLeft--; paintTimer(); if(timeLeft<=0){ stopTimer(); sfx('time'); } }, 1000);
+}
+function stopTimer(){ if(tick){ clearInterval(tick); tick=null; } }
+function paintTimer(){
+  const el = $('#timer'); if(!el) return;
+  el.textContent = Math.max(0,timeLeft);
+  el.classList.toggle('low', timeLeft <= 5);
+}
+
+/* ---------- views ---------- */
+function sky(extra){
+  const cls = fx ? ' '+fx : ''; fx = '';
+  return `<div class="sky">${extra||''}<img class="cat${cls}" src="${CAT}" width="293" height="440" decoding="sync" alt="大使貓 Tabi"></div>`;
+}
+function balloonSvg(wrong){
+  const cols = ['#E5484D','#FFD84D','#2F6FDE','#1F9D62','#E0559A','#8E4EC6'];
+  let out = '';
+  for(let i=0;i<BALLOONS;i++){
+    const x = 38 + i*45, y = i%2 ? 46 : 70, gone = i >= BALLOONS - wrong;
+    out += `<g class="bl${gone?' gone':''}"><path d="M${x} ${y+30} Q${(x+150)/2} ${y+90} 150 196" fill="none" stroke="#7F86B0" stroke-width="1.5"/>
+      <ellipse cx="${x}" cy="${y}" rx="21" ry="27" fill="${cols[i]}"/><path d="M${x-4} ${y+26} l4 7 l4 -7z" fill="${cols[i]}"/>
+      <ellipse cx="${x-7}" cy="${y-10}" rx="5" ry="8" fill="#fff" opacity=".45"/></g>`;
+  }
+  return `<svg class="balloons" viewBox="0 0 300 200" role="img" aria-label="剩下 ${BALLOONS-wrong} 顆氣球">${out}</svg>`;
+}
+const seg = (vals, cur, act, lab, cls='') => vals.map(v=>`<button class="chip ${cls}" aria-pressed="${v===cur}" data-act="${act}" data-v="${v}">${lab(v)}</button>`).join('');
+
+function viewSetup(){
+  return `
+  <div class="sky"><img class="logo" src="${STELE}" width="300" height="291" decoding="sync" alt="胡志明市臺灣學校"><img class="cat" src="${CAT}" width="293" height="440" decoding="sync" alt="大使貓 Tabi"></div>
+  <div class="play">
+    <div class="row"><span class="lab">{{幾組}}</span><div class="seg">${seg([3,4,5,6], S.n, 'setN', v=>v, 'n')}</div></div>
+    <div class="row" style="align-items:flex-start"><span class="lab">{{組名}}</span><div class="names">${
+      Array.from({length:S.n},(_,i)=>`<div style="--c:${COLORS[i]}"><i class="dot"></i><input id="name${i}" data-name="${i}" value="${esc(S.names[i])}" maxlength="8" aria-label="第 ${i+1} 組組名"></div>`).join('')}</div></div>
+    <div class="row"><span class="lab">{{第一關}}</span><div class="seg">${seg([5,10,15,20], S.hangCount, 'setHang', v=>v, 'n')}</div><span class="unit">{{題}}</span></div>
+    <div class="row"><span class="lab">{{第二關}}</span><div class="seg">${seg([5,10,15,20], S.vocCount, 'setVoc', v=>v, 'n')}</div><span class="unit">{{題}}</span></div>
+    <details>
+      <summary>{{更多設定}}</summary>
+      <div class="box">
+        <div class="row" style="align-items:flex-start"><span class="lab">{{單字}}</span><div class="seg" style="flex:1">
+          ${REG.map(i=>`<button class="chip" aria-pressed="${S.cats.includes(i)}" data-act="cat" data-v="${i}">${DATA.cats[i][1]}</button>`).join('')}
+          <button class="chip" data-act="allCats" style="background:none;color:var(--blue)">{{全選}}</button></div></div>
+        <div class="row"><span class="lab">{{愛心}}</span><div class="seg">${seg([2,3,5], S.lives, 'setLives', v=>v, 'n')}</div>
+          <span class="lab" style="margin-left:20px">{{計時}}</span><div class="seg">${seg([0,15,20,30], S.timer, 'setTimer', v=>v? v+' {{秒}}':'{{不計時}}')}</div></div>
+        <div class="row"><span class="lab">🎄{{聖誕單字}}</span><div class="seg">${seg([0,1,2], S.xmas, 'setXmas', v=>['{{不加}}','{{加一點}}','{{全部}}'][v])}</div></div>
+        <div class="row"><span class="lab">{{第二關出題}}</span><div class="seg">${seg(['see','hear'], S.vocMode, 'setMode', v=>v==='see'?'{{看題}}':'{{聽題}}')}</div></div>
+        <div class="row"><span class="lab">{{中文提示}}</span><div class="seg">${seg([true,false], S.showHint, 'setHint', v=>v?'{{顯示}}':'{{隱藏}}')}</div></div>
+      </div>
+    </details>
+    ${S.err?`<div class="err">${S.err}</div>`:''}
+    <div class="row"><button class="btn xl" data-act="start">{{開始比賽}}</button>
+      <button class="btn blue" data-act="startVocOnly">{{直接玩第二關}}</button></div>
+  </div>`;
+}
+
+function viewHang(){
+  const h = S.hang, w = DATA.words[h.queue[h.idx]], t = S.teams[h.turn], L = letters(w.en);
+  const tiles = [...w.en].map(ch=>{
+    const c = ch.toLowerCase();
+    if(ch===' ') return '<span class="tile sp"></span>';
+    if(!/[a-z]/.test(c)) return `<span class="tile sym">${esc(ch)}</span>`;
+    const got = h.guessed.includes(c), last = h.guessed[h.guessed.length-1]===c;
+    if(got) return `<span class="tile${last?' pop':''}">${c}</span>`;
+    return h.done ? `<span class="tile miss">${c}</span>` : '<span class="tile"></span>';
+  }).join('');
+  const keys = 'abcdefghijklmnopqrstuvwxyz'.split('').map(c=>{
+    const used = h.guessed.includes(c);
+    return `<button class="key${used?(L.includes(c)?' hit':' no'):''}" data-act="guess" data-v="${c}" ${used||h.done?'disabled':''}>${c.toUpperCase()}</button>`;
+  }).join('');
+  const last = h.idx+1 >= h.queue.length;
+  return `
+  ${sky(balloonSvg(h.wrong))}
+  <div class="play">
+    <div class="row">${h.done ? '' : `<span class="turn" style="--c:${t.color}">{{輪到}} ${nm(t.name)}</span>`}
+      ${S.showHint || h.done ? `<span class="hint">${zh(w)}</span>` : ''}</div>
+    <div class="word" aria-label="單字">${tiles}</div>
+    <div class="keys">${keys}</div>
+    <div class="msg ${h.ok?'good-t':'bad-t'}"><span>${h.msg || ''}</span>
+      ${h.done ? `<button class="btn soft" data-act="say" data-v="${esc(w.en)}">🔊 {{聽}}</button>
+      <button class="btn blue" data-act="nextHang">${last ? '{{進入第二關}}' : '{{下一題}}'}</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function viewVocIntro(){
+  return `
+  ${sky(`<div class="bubble">{{第二關}}！</div>`)}
+  <div class="play">
+    <h2>{{第二關}}　{{字彙選擇}} Vocabulary</h2>
+    <p class="note">{{看英文或聽發音}}，{{選出正確的中文意思}}。{{答對}} +2，{{答錯}} −1</p>
+    <div class="row"><span class="lab">🎄{{聖誕單字}}</span><div class="seg">${seg([0,1,2], S.xmas, 'setXmas', v=>['{{不加}}','{{加一點}}','{{全部}}'][v])}</div></div>
+    <div class="row"><span class="lab">{{出題}}</span><div class="seg">${seg(['see','hear'], S.vocMode, 'setMode', v=>v==='see'?'{{看題}}':'{{聽題}}')}</div></div>
+    <div class="row"><button class="btn xl" data-act="startVoc">{{開始第二關}}</button>
+      <button class="btn soft" data-act="toPkSetup">{{跳過}}，{{進入決賽}}</button></div>
+  </div>`;
+}
+
+function viewVoc(){
+  const v = S.voc, wi = v.queue[v.idx], w = DATA.words[wi], t = S.teams[v.turn];
+  const last = v.idx + 1 >= v.queue.length;
+  const showWord = S.vocMode==='see' || v.done;
+  const opts = v.opts.map((oi,k)=>{
+    let cls = 'opt';
+    if(v.done){ if(oi===wi) cls += ' right'; else if(k===v.picked) cls += ' wrong'; else cls += ' dim'; }
+    return `<button class="${cls}" data-act="voc" data-v="${k}" ${v.done?'disabled':''}><b>${k+1}</b><span>${zh(DATA.words[oi])}</span></button>`;
+  }).join('');
+  return `
+  ${sky(`<div class="bubble">{{是什麼意思}}？</div>`)}
+  <div class="play">
+    <div class="row">${v.done ? '' : `<span class="turn" style="--c:${t.color}">{{輪到}} ${nm(t.name)}</span>`}
+      <span class="seg" style="margin-left:auto">${seg(['see','hear'], S.vocMode, 'setMode', m=>m==='see'?'{{看題}}':'{{聽題}}')}</span></div>
+    <div class="row">${w.c===XMAS ? `<span class="xtag">🎄 {{聖誕}}</span>` : ''}${showWord ? `<span class="answer${w.en.length>9?' long':''}">${esc(w.en)}</span>` : `<span class="answer hidden-word">? ? ?</span>`}
+      <button class="btn soft" data-act="say" data-v="${esc(w.en)}">🔊 {{聽}}</button></div>
+    <div class="opts">${opts}</div>
+    <div class="msg ${v.ok?'good-t':'bad-t'}">${v.done ? `<span>${v.ok ? `{{答對了}}！${nm(t.name)} +2` : `{{答錯了}}，${nm(t.name)} −1`}</span>
+      <button class="btn blue" data-act="nextVoc">${last ? '{{進入決賽}}' : '{{下一題}}'}</button>` : ''}</div>
+  </div>`;
+}
+
+function viewPkSetup(){
+  return `
+  ${sky(`<div class="bubble">{{誰進決賽}}？</div>`)}
+  <div class="play">
+    <h2>{{選決賽隊伍}}</h2>
+    <div class="seg">${S.teams.map((t,i)=>`<button class="chip" style="font-size:1.3rem;padding:6px 26px" aria-pressed="${t.inPk}" data-act="fin" data-v="${i}">${nm(t.name)}　${t.score}</button>`).join('')}</div>
+    ${S.err?`<div class="err">${S.err}</div>`:''}
+    <div class="row"><button class="btn xl" data-act="startPk">{{開始決賽}}</button></div>
+  </div>`;
+}
+
+function viewPk(){
+  const k = S.pk, w = DATA.words[k.queue[k.idx]], t = S.teams[k.turn];
+  const over = alive().length <= 1;
+  const body = !k.judged ? `
+    <div class="row">
+      <button class="btn good xl" data-act="judge" data-v="1">{{答對}}</button>
+      <button class="btn bad xl" data-act="judge" data-v="0">{{答錯}}</button>
+    </div>` : `
+    <div class="answer">${esc(w.en)}</div>
+    <div class="msg ${k.ok?'good-t':'bad-t'}">
+      <span>${k.ok ? `{{答對了}}！${nm(t.name)} +2` : `{{答錯了}}，${nm(t.name)} −♥`}</span>
+      <button class="btn blue" data-act="nextPk">${over ? '{{看結果}}' : '{{下一題}}'}</button>
+    </div>`;
+  return `
+  ${sky(`<div class="bubble">{{怎麼拼}}？</div>`)}
+  <div class="play">
+    <div class="row"><span class="turn" style="--c:${t.color}">{{輪到}} ${nm(t.name)}</span>
+      ${S.timer && !k.judged ? `<span class="timer" id="timer">${S.timer}</span>` : ''}</div>
+    <div class="row"><span class="hint big">${zh(w)}</span>
+      <button class="btn soft" data-act="say" data-v="${esc(w.en)}">🔊 {{聽}}</button></div>
+    ${body}
+  </div>`;
+}
+
+function viewEnd(){
+  const ch = champions();
+  const rest = S.teams.filter(t=>!ch.includes(t)).sort((a,b)=>b.score-a.score);
+  const crown = `<svg class="crown" viewBox="0 0 120 70" aria-hidden="true"><path d="M10 60 L4 18 L34 38 L60 6 L86 38 L116 18 L110 60 Z" fill="#FFD84D" stroke="#C96F00" stroke-width="4" stroke-linejoin="round"/><circle cx="60" cy="44" r="6" fill="#E5484D"/><circle cx="32" cy="48" r="4" fill="#2F6FDE"/><circle cx="88" cy="48" r="4" fill="#2F6FDE"/></svg>`;
+  return `
+  ${sky(crown)}
+  <div class="play">
+    <h2>{{冠軍}}：${ch.map(t=>nm(t.name)).join('、')}</h2>
+    <ol class="rank">
+      ${ch.map(t=>`<li class="champ" style="--c:${t.color}"><b>1</b>${nm(t.name)}<span class="pts">${t.score}</span></li>`).join('')}
+      ${rest.map((t,i)=>`<li style="--c:${t.color}"><b>${ch.length+i+1}</b>${nm(t.name)}<span class="pts">${t.score}</span></li>`).join('')}
+    </ol>
+    <div class="row"><button class="btn" data-act="again">{{再玩一次}}</button></div>
+  </div>`;
+}
+
+function renderDock(){
+  const el = $('#dock');
+  if(S.phase==='setup'){ el.hidden = true; return; }
+  el.hidden = false;
+  const turn = S.phase==='hang' && !S.hang.done ? S.hang.turn : S.phase==='voc' && !S.voc.done ? S.voc.turn : S.phase==='pk' ? S.pk.turn : -1;
+  const pk = S.phase==='pk' || (S.phase==='end' && S.pk);
+  el.innerHTML = S.teams.map((t,i)=>{
+    const hearts = pk && t.inPk ? `<span class="hearts" aria-label="${t.hearts} 顆愛心">${'♥'.repeat(Math.max(0,t.hearts))}<i>${'♥'.repeat(Math.max(0,S.lives-t.hearts))}</i></span>` : '';
+    const out = pk && (!t.inPk || t.hearts<=0);
+    const pickable = (S.phase==='hang' && !S.hang.done) || (S.phase==='voc' && !S.voc.done) || (S.phase==='pk' && !S.pk.judged && t.inPk && t.hearts>0);
+    return `<div class="team${i===turn?' active':''}${out?' out':''}" style="--c:${t.color}">
+      <div class="nm"><span>${nm(t.name)}</span>${hearts}</div>
+      <div class="sc">${t.score}</div>
+      <div class="ctl"><button class="pm" data-act="minus" data-v="${i}" aria-label="${esc(t.name)} 減 1 分">−</button><button class="pm" data-act="plus" data-v="${i}" aria-label="${esc(t.name)} 加 1 分">+</button>${pickable && i!==turn ? `<button class="go" data-act="pick" data-v="${i}" aria-label="換 ${esc(t.name)} 作答">{{換這組}}</button>` : ''}${i===turn ? `<span class="now">{{作答中}}</span>` : ''}</div>
+    </div>`;
+  }).join('');
+}
+
+function render(){
+  save();
+  const r = $('#round');
+  r.hidden = !(S.phase==='hang' || S.phase==='pk' || S.phase==='voc');
+  if(S.phase==='hang') r.innerHTML = `{{第一關}}　${S.hang.idx+1} / ${S.hang.queue.length}`;
+  if(S.phase==='pk') r.innerHTML = `{{決賽}} PK　${S.pk.count}`;
+  if(S.phase==='voc') r.innerHTML = `{{第二關}}　${S.voc.idx+1} / ${S.voc.queue.length}`;
+  $('#resetBtn').hidden = S.phase==='setup';
+  $('#muteBtn').innerHTML = S.mute ? '🔇 {{音效關}}' : '🔊 {{音效開}}';
+  renderDock();
+  $('#stage').innerHTML = {setup:viewSetup, hang:viewHang, vocIntro:viewVocIntro, voc:viewVoc, pkSetup:viewPkSetup, pk:viewPk, end:viewEnd}[S.phase]();
+  if(S.phase==='pk' && !S.pk.judged && tick) paintTimer();
+}
+
+/* ---------- modal & confetti ---------- */
+function ask(text){
+  $('#modalHost').innerHTML = `<div class="veil"><div class="modal" role="dialog" aria-modal="true"><p>${text}</p><div class="row"><button class="btn bad" data-act="reset">{{確定}}</button><button class="btn soft" data-act="closeModal">{{取消}}</button></div></div></div>`;
+}
+function closeModal(){ $('#modalHost').innerHTML = ''; }
+function confetti(){
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const c = $('#confetti'), x = c.getContext('2d'); c.hidden = false;
+  c.width = innerWidth; c.height = innerHeight;
+  const cols = ['#F5A31A','#2F4DB3','#FFD84D','#E5484D','#1F9D62','#E0559A'];
+  const ps = Array.from({length:140},()=>({x:Math.random()*c.width,y:-Math.random()*c.height,v:2+Math.random()*4,s:5+Math.random()*7,r:Math.random()*6,c:cols[Math.floor(Math.random()*cols.length)]}));
+  const t0 = performance.now();
+  (function loop(t){
+    x.clearRect(0,0,c.width,c.height);
+    ps.forEach(p=>{ p.y+=p.v; p.x+=Math.sin((p.y+p.r*40)/40); x.fillStyle=p.c; x.save(); x.translate(p.x,p.y); x.rotate(p.r+p.y/60); x.fillRect(-p.s/2,-p.s/3,p.s,p.s*.6); x.restore(); });
+    if(t - t0 < 5000) requestAnimationFrame(loop); else { c.hidden = true; }
+  })(t0);
+}
+
+/* ---------- events ---------- */
+const bump = (v,d) => { S.teams[+v].score += d; renderDock(); save(); if(S.phase==='pkSetup'||S.phase==='end'||S.phase==='vocIntro') render(); };
+const ACT = {
+  setN: v => { S.n = +v; render(); },
+  setHang: v => { S.hangCount = +v; render(); },
+  setVoc: v => { S.vocCount = +v; render(); },
+  setMode: v => { S.vocMode = v; if(S.phase==='setup') keepOpen(); else render(); },
+  startVocOnly, startVoc, nextVoc, toPkSetup,
+  voc: v => answerVoc(+v),
+  setLives: v => { S.lives = +v; keepOpen(); },
+  setTimer: v => { S.timer = +v; keepOpen(); },
+  setHint: v => { S.showHint = v==='true'; keepOpen(); },
+  mute: () => { S.mute = !S.mute; save(); $('#muteBtn').innerHTML = S.mute ? '🔇 {{音效關}}' : '🔊 {{音效開}}'; if(!S.mute) sfx('right'); },
+  cat: v => { v=+v; S.cats = S.cats.includes(v) ? S.cats.filter(x=>x!==v) : S.cats.concat(v); keepOpen(); },
+  allCats: () => { S.cats = REG.slice(); keepOpen(); },
+  setXmas: v => { S.xmas = +v; if(S.phase==='setup') keepOpen(); else render(); },
+  start: startGame,
+  guess: v => guess(v),
+  nextHang, startPk, nextPk,
+  say: v => speak(v),
+  fin: v => { const t = S.teams[+v]; t.inPk = !t.inPk; render(); },
+  judge: v => judge(v==='1'),
+  pick: v => { v=+v; if(S.phase==='voc'){ S.voc.turn=v; render(); return; } if(S.phase==='hang'){ S.hang.turn=v; S.hang.msg=''; render(); } else if(S.phase==='pk'){ S.pk.turn=v; render(); startTimer(); } },
+  plus: v => bump(v, 1),
+  minus: v => bump(v, -1),
+  askReset: () => ask('{{要重新開始嗎}}？'),
+  closeModal,
+  reset: () => { closeModal(); stopTimer(); const keep = {n:S.n, names:S.names, cats:S.cats, hangCount:S.hangCount, timer:S.timer, lives:S.lives, showHint:S.showHint}; S = Object.assign(fresh(), keep); render(); },
+  again: () => { startGame(); },
+};
+function keepOpen(){ render(); const d = $('details'); if(d) d.open = true; }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if(!b || b.disabled) return;
+  ACT[b.dataset.act](b.dataset.v);
+});
+document.addEventListener('input', e => {
+  const i = e.target.dataset && e.target.dataset.name; if(i !== undefined){ S.names[+i] = e.target.value; save(); }
+});
+document.addEventListener('keydown', e => {
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if($('#modalHost').firstChild){ if(e.key==='Escape') closeModal(); return; }
+  const tag = e.target.tagName;
+  if(tag === 'INPUT') return;
+  if(S.phase==='hang'){
+    if(/^[a-zA-Z]$/.test(e.key)) guess(e.key.toLowerCase());
+    else if(e.key==='Enter' && S.hang.done && tag!=='BUTTON') nextHang();
+  } else if(S.phase==='voc'){
+    if(/^[1-4]$/.test(e.key)) answerVoc(+e.key - 1);
+    else if(e.key==='Enter' && S.voc.done && tag!=='BUTTON') nextVoc();
+  } else if(S.phase==='pk' && S.pk.judged && e.key==='Enter' && tag!=='BUTTON'){ nextPk(); }
+});
+
+render();
+if(S.phase==='pk' && !S.pk.judged) startTimer();
+</script>
+</body>
+</html>
