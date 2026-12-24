@@ -202,6 +202,16 @@ details .lab{font-size:.9rem}
   .dock{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}
   .top .school{display:none}.top h1{margin-right:auto}
 }
+html.en .tz{display:none}
+.top h1,.round,.ghost{white-space:nowrap}
+.top .school{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:not(.en) .te{display:none}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:14px;padding:10px 22px;font-size:.9rem;z-index:9;max-width:90vw;text-align:center}
+.modal.wide{max-width:720px;width:100%}
+.modal textarea{width:100%;min-height:260px;border:3px solid var(--line);border-radius:14px;padding:10px 14px;font:inherit;font-size:1rem;font-weight:500;line-height:1.6;resize:vertical}
+.modal textarea:focus{outline:0;border-color:var(--blue)}
+.modal .hint2{font-size:.85rem;color:var(--muted);margin:0}
+.srcinfo{font-size:.9rem;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -212,7 +222,9 @@ details .lab{font-size:.9rem}
     <h1>Spelling Bee</h1>
     <span class="school">{{胡志明市臺灣學校}}</span>
     <span class="round" id="round"></span>
-    <button class="ghost" data-act="mute" id="muteBtn" aria-label="音效開關" style="white-space:nowrap"></button>
+    <button class="ghost" data-act="mute" id="muteBtn" aria-label="Sound" style="white-space:nowrap"></button>
+    <button class="ghost" data-act="lang" id="langBtn" aria-label="Language / 語言" style="white-space:nowrap"></button>
+    <button class="ghost" data-act="fs" id="fsBtn" aria-label="Fullscreen" style="white-space:nowrap"></button>
     <button class="ghost" data-act="askReset" id="resetBtn">{{重新開始}}</button>
   </header>
   <main class="stage" id="stage"></main>
@@ -220,10 +232,12 @@ details .lab{font-size:.9rem}
 </div>
 <canvas id="confetti" hidden></canvas>
 <div id="modalHost"></div>
+<div id="toast" class="toast" hidden></div>
 
 <script>
 const DATA = __DATA__;
 const CH = __CHARS__;
+const ZY = Object.assign(__ZY__, CH);   // zhuyin for about 5,400 common characters (used for teachers' own words)
 const CAT = "__CAT__";
 const STELE = "__STELE__";
 const COLORS = ['#E5484D','#2F6FDE','#1F9D62','#8E4EC6','#E0559A','#0E8F9C'];
@@ -232,6 +246,46 @@ const KEY = 'tshcmc-bee-v6';
 const XMAS = DATA.cats.length - 1;   // 聖誕節 words: only mixed into round 2
 const REG = DATA.cats.map((_,i)=>i).filter(i=>i!==XMAS);
 const BALLOONS = 6;
+const BASE_N = DATA.words.length;
+const CUSTOM = DATA.cats.length;            // teacher's own words
+DATA.cats.push(['My words','{{自訂單字}}']);
+const WKEY = 'tshcmc-bee-words', LKEY = 'tshcmc-bee-lang';
+let LANG = 'zh';
+try{ LANG = localStorage.getItem(LKEY) || 'zh'; }catch(e){}
+document.documentElement.classList.toggle('en', LANG==='en');
+let customText = '';
+try{ customText = localStorage.getItem(WKEY) || ''; }catch(e){}
+
+/* one word per line: "apple, 蘋果" / "apple 蘋果" / "蘋果 apple" / tab from Excel */
+function parseWords(text){
+  const out = [], skipped = [], seen = new Set();
+  for(const raw of text.split(/\r?\n/)){
+    const line = raw.trim(); if(!line) continue;
+    let en = '', zhv = '';
+    const parts = line.split('\t').map(x=>x.trim()).filter(Boolean);
+    if(parts.length >= 2){
+      const a = parts[0], b = parts[1];
+      if(/[A-Za-z]/.test(a) && !/[A-Za-z]/.test(b)){ en = a; zhv = b; } else { en = b; zhv = a; }
+    } else {
+      const k = line.search(/[^\x00-\x7F]/);
+      if(k > 0){ en = line.slice(0,k); zhv = line.slice(k); }
+      else if(k === 0){ const j = line.search(/[A-Za-z]/); if(j > 0){ zhv = line.slice(0,j); en = line.slice(j); } }
+    }
+    en = en.replace(/^[\s,，:：=\-–.、;；]+|[\s,，:：=\-–.、;；]+$/g,'').replace(/\s+/g,' ');
+    zhv = zhv.replace(/^[\s,，:：=\-–.、;；]+|[\s,，:：=\-–.、;；]+$/g,'');
+    if(!/[A-Za-z]/.test(en) || !zhv || !/^[A-Za-z][A-Za-z '\-.]*$/.test(en)){ skipped.push(line); continue; }
+    const key = en.toLowerCase(); if(seen.has(key)) continue; seen.add(key);
+    out.push({en, zh: zhv});
+  }
+  return {words: out, skipped};
+}
+function applyCustom(){
+  DATA.words.length = BASE_N;
+  for(const w of parseWords(customText).words)
+    DATA.words.push({en:w.en, zh:w.zh, zy:[...w.zh].map(ch=>ZY[ch]||''), c:CUSTOM});
+}
+applyCustom();
+const customCount = () => DATA.words.length - BASE_N;
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -242,7 +296,11 @@ function mk(ch, z){
   return `<span class="zc">${ch}<span class="zy">${body}${tone?`<b>${tone}</b>`:''}${light?'<b class="l">˙</b>':''}</span></span>`;
 }
 const zh = w => [...w.zh].map((ch,i)=>mk(ch, w.zy[i])).join('');
-const nm = name => [...name].map(ch=>mk(ch, CH[ch])).join('');
+const nm = name => {
+  const m = LANG==='en' && /^第([一二三四五六])組$/.exec(name);
+  if(m) return 'Team ' + (NUM.indexOf(m[1]) + 1);
+  return [...name].map(ch=>mk(ch, ZY[ch])).join('');
+};
 function shuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
 const letters = en => en.toLowerCase().replace(/[^a-z]/g,'');
 function speak(text){
@@ -277,7 +335,7 @@ function sfx(kind){
 
 /* ---------- state ---------- */
 function fresh(){
-  return { phase:'setup', n:4, names:NUM.map(x=>`第${x}組`), cats:REG.slice(), xmas:1, hangCount:20, vocCount:10, vocMode:'see', timer:20, lives:3, showHint:true, mute:false,
+  return { phase:'setup', n:4, names:NUM.map(x=>`第${x}組`), cats:REG.slice(), src:'base', xmas:1, hangCount:20, vocCount:10, vocMode:'see', timer:20, lives:3, showHint:true, mute:false,
     teams:[], hang:null, voc:null, pk:null, used:[], err:'' };
 }
 let S = fresh();
@@ -286,18 +344,21 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} 
 let fx = '', tick = null, timeLeft = 0;
 
 /* ---------- game logic ---------- */
-function pool(){ return DATA.words.map((w,i)=>i).filter(i => DATA.words[i].c!==XMAS && S.cats.includes(DATA.words[i].c)); }
+function pool(){
+  if(S.src==='custom') return DATA.words.map((w,i)=>i).filter(i => DATA.words[i].c===CUSTOM);
+  return DATA.words.map((w,i)=>i).filter(i => DATA.words[i].c!==XMAS && DATA.words[i].c!==CUSTOM && S.cats.includes(DATA.words[i].c));
+}
 function initTeams(){
   S.teams = S.names.slice(0,S.n).map((n,i)=>({ name: n.trim() || `第${NUM[i]}組`, color: COLORS[i], score:0, hearts:0, inPk:false }));
   S.used = []; S.hang = null; S.voc = null; S.pk = null;
 }
 function startVocOnly(){
-  if(!pool().length){ S.err = '{{請先選單字範圍}}'; return render(); }
+  if(!pool().length){ S.err = S.src==='custom' ? '{{請先貼上自訂單字}}' : '{{請先選單字範圍}}'; return render(); }
   S.err = ''; initTeams(); startVoc();
 }
 function startGame(){
-  const p = pool().filter(i => letters(DATA.words[i].en).length >= 4);
-  if(p.length < 1){ S.err = '{{請先選單字範圍}}'; return render(); }
+  const p = pool().filter(i => letters(DATA.words[i].en).length >= (S.src==='custom' ? 2 : 4));
+  if(p.length < 1){ S.err = S.src==='custom' ? '{{請先貼上自訂單字}}' : '{{請先選單字範圍}}'; return render(); }
   S.err = '';
   S.teams = S.names.slice(0,S.n).map((n,i)=>({ name: n.trim() || `第${NUM[i]}組`, color: COLORS[i], score:0, hearts:0, inPk:false }));
   const q = shuffle(p).slice(0, S.hangCount);
@@ -446,14 +507,18 @@ function viewSetup(){
     <div class="row"><span class="lab">{{幾組}}</span><div class="seg">${seg([3,4,5,6], S.n, 'setN', v=>v, 'n')}</div></div>
     <div class="row" style="align-items:flex-start"><span class="lab">{{組名}}</span><div class="names">${
       Array.from({length:S.n},(_,i)=>`<div style="--c:${COLORS[i]}"><i class="dot"></i><input id="name${i}" data-name="${i}" value="${esc(S.names[i])}" maxlength="8" aria-label="第 ${i+1} 組組名"></div>`).join('')}</div></div>
+    <div class="row"><span class="lab">{{單字}}</span><div class="seg">
+      <button class="chip" aria-pressed="${S.src==='base'}" data-act="setSrc" data-v="base">{{國小300單字}}</button>
+      <button class="chip" aria-pressed="${S.src==='custom'}" data-act="setSrc" data-v="custom">{{自訂單字}}${customCount()?` (${customCount()})`:''}</button></div>
+      <button class="btn soft" style="font-size:.9rem;padding:4px 18px" data-act="customOpen">✏️ {{貼上單字}}</button></div>
     <div class="row"><span class="lab">{{第一關}}</span><div class="seg">${seg([5,10,15,20], S.hangCount, 'setHang', v=>v, 'n')}</div><span class="unit">{{題}}</span></div>
     <div class="row"><span class="lab">{{第二關}}</span><div class="seg">${seg([5,10,15,20], S.vocCount, 'setVoc', v=>v, 'n')}</div><span class="unit">{{題}}</span></div>
     <details>
       <summary>{{更多設定}}</summary>
       <div class="box">
-        <div class="row" style="align-items:flex-start"><span class="lab">{{單字}}</span><div class="seg" style="flex:1">
+        ${S.src==='base' ? `<div class="row" style="align-items:flex-start"><span class="lab">{{單字範圍}}</span><div class="seg" style="flex:1">
           ${REG.map(i=>`<button class="chip" aria-pressed="${S.cats.includes(i)}" data-act="cat" data-v="${i}">${DATA.cats[i][1]}</button>`).join('')}
-          <button class="chip" data-act="allCats" style="background:none;color:var(--blue)">{{全選}}</button></div></div>
+          <button class="chip" data-act="allCats" style="background:none;color:var(--blue)">{{全選}}</button></div></div>` : ''}
         <div class="row"><span class="lab">{{愛心}}</span><div class="seg">${seg([2,3,5], S.lives, 'setLives', v=>v, 'n')}</div>
           <span class="lab" style="margin-left:20px">{{計時}}</span><div class="seg">${seg([0,15,20,30], S.timer, 'setTimer', v=>v? v+' {{秒}}':'{{不計時}}')}</div></div>
         <div class="row"><span class="lab">🎄{{聖誕單字}}</span><div class="seg">${seg([0,1,2], S.xmas, 'setXmas', v=>['{{不加}}','{{加一點}}','{{全部}}'][v])}</div></div>
@@ -608,7 +673,7 @@ function render(){
   if(S.phase==='pk') r.innerHTML = `{{決賽}} PK　${S.pk.count}`;
   if(S.phase==='voc') r.innerHTML = `{{第二關}}　${S.voc.idx+1} / ${S.voc.queue.length}`;
   $('#resetBtn').hidden = S.phase==='setup';
-  $('#muteBtn').innerHTML = S.mute ? '🔇 {{音效關}}' : '🔊 {{音效開}}';
+  paintTop();
   renderDock();
   $('#stage').innerHTML = {setup:viewSetup, hang:viewHang, vocIntro:viewVocIntro, voc:viewVoc, pkSetup:viewPkSetup, pk:viewPk, end:viewEnd}[S.phase]();
   if(S.phase==='pk' && !S.pk.judged && tick) paintTimer();
@@ -619,6 +684,39 @@ function ask(text){
   $('#modalHost').innerHTML = `<div class="veil"><div class="modal" role="dialog" aria-modal="true"><p>${text}</p><div class="row"><button class="btn bad" data-act="reset">{{確定}}</button><button class="btn soft" data-act="closeModal">{{取消}}</button></div></div></div>`;
 }
 function closeModal(){ $('#modalHost').innerHTML = ''; }
+function customOpen(){
+  $('#modalHost').innerHTML = `<div class="veil"><div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="cwTitle">
+    <p id="cwTitle">✏️ {{貼上單字}}</p>
+    <p class="hint2"><span class="tz">一行一個單字，英文和中文都要有，例如「apple, 蘋果」或「apple 蘋果」。可以直接從 Excel 或 Google 試算表複製兩欄貼上。注音會自動加上（破音字可能不準）。</span><span class="te">One word per line with English and Chinese, e.g. "apple, 蘋果" or "apple 蘋果". You can paste two columns straight from Excel or Google Sheets. Zhuyin is added automatically (words with several readings may be off).</span></p>
+    <textarea id="customText" spellcheck="false" placeholder="apple, 蘋果&#10;banana, 香蕉&#10;Christmas tree	聖誕樹">${esc(customText)}</textarea>
+    <p class="hint2" id="cwCount"></p>
+    <div class="row"><button class="btn good" data-act="customSave">{{儲存並使用}}</button><button class="btn soft" data-act="customClear">{{清除}}</button><button class="btn soft" data-act="closeModal">{{取消}}</button></div>
+  </div></div>`;
+  const ta = $('#customText'); ta.focus(); countCustom();
+}
+function countCustom(){
+  const ta = $('#customText'), el = $('#cwCount'); if(!ta || !el) return;
+  const r = parseWords(ta.value);
+  el.innerHTML = `<span class="tz">可用 ${r.words.length} 個單字${r.skipped.length?`，略過 ${r.skipped.length} 行（缺英文或中文）：${esc(r.skipped.slice(0,3).join('／'))}${r.skipped.length>3?'…':''}`:''}</span><span class="te">${r.words.length} words ready${r.skipped.length?`, ${r.skipped.length} lines skipped (need English and Chinese): ${esc(r.skipped.slice(0,3).join(' / '))}${r.skipped.length>3?'…':''}`:''}</span>`;
+}
+function customSave(){
+  customText = $('#customText').value;
+  try{ localStorage.setItem(WKEY, customText); }catch(e){}
+  applyCustom();
+  S.src = customCount() ? 'custom' : 'base';
+  if(S.src==='custom') S.xmas = 0;
+  closeModal(); render();
+}
+function toast(html){
+  const t = $('#toast'); t.innerHTML = html; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(()=>{ t.hidden = true; }, 4000);
+}
+function paintTop(){
+  $('#muteBtn').innerHTML = S.mute ? '🔇 {{音效關}}' : '🔊 {{音效開}}';
+  $('#langBtn').textContent = LANG==='en' ? '中文' : 'EN';
+  $('#fsBtn').innerHTML = document.fullscreenElement ? '⤡ {{離開全螢幕}}' : '⛶ {{全螢幕}}';
+}
+document.addEventListener('fullscreenchange', paintTop);
 function confetti(){
   if(matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   const c = $('#confetti'), x = c.getContext('2d'); c.hidden = false;
@@ -645,7 +743,19 @@ const ACT = {
   setLives: v => { S.lives = +v; keepOpen(); },
   setTimer: v => { S.timer = +v; keepOpen(); },
   setHint: v => { S.showHint = v==='true'; keepOpen(); },
-  mute: () => { S.mute = !S.mute; save(); $('#muteBtn').innerHTML = S.mute ? '🔇 {{音效關}}' : '🔊 {{音效開}}'; if(!S.mute) sfx('right'); },
+  mute: () => { S.mute = !S.mute; save(); paintTop(); if(!S.mute) sfx('right'); },
+  lang: () => { LANG = LANG==='en' ? 'zh' : 'en'; try{ localStorage.setItem(LKEY, LANG); }catch(e){} document.documentElement.classList.toggle('en', LANG==='en'); document.documentElement.lang = LANG==='en' ? 'en' : 'zh-Hant'; render(); },
+  fs: () => {
+    const d = document, el = d.documentElement;
+    if(d.fullscreenElement){ (d.exitFullscreen||d.webkitExitFullscreen).call(d); return; }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    const fail = () => toast('<span class="tz">這個視窗不允許全螢幕。請用 GitHub 網址開啟遊戲，或按鍵盤 F11。</span><span class="te">This window blocks fullscreen. Open the game from its GitHub link, or press F11.</span>');
+    if(!req){ fail(); return; }
+    try{ const p = req.call(el); if(p && p.catch) p.catch(fail); }catch(e){ fail(); }
+  },
+  setSrc: v => { if(v==='custom' && !customCount()){ customOpen(); return; } S.src = v; S.xmas = v==='custom' ? 0 : 1; S.err=''; render(); },
+  customOpen, customSave,
+  customClear: () => { const ta = $('#customText'); if(ta){ ta.value=''; ta.focus(); countCustom(); } },
   cat: v => { v=+v; S.cats = S.cats.includes(v) ? S.cats.filter(x=>x!==v) : S.cats.concat(v); keepOpen(); },
   allCats: () => { S.cats = REG.slice(); keepOpen(); },
   setXmas: v => { S.xmas = +v; if(S.phase==='setup') keepOpen(); else render(); },
@@ -660,7 +770,7 @@ const ACT = {
   minus: v => bump(v, -1),
   askReset: () => ask('{{要重新開始嗎}}？'),
   closeModal,
-  reset: () => { closeModal(); stopTimer(); const keep = {n:S.n, names:S.names, cats:S.cats, hangCount:S.hangCount, timer:S.timer, lives:S.lives, showHint:S.showHint}; S = Object.assign(fresh(), keep); render(); },
+  reset: () => { closeModal(); stopTimer(); const keep = {n:S.n, names:S.names, cats:S.cats, src:S.src, xmas:S.xmas, vocCount:S.vocCount, vocMode:S.vocMode, mute:S.mute, hangCount:S.hangCount, timer:S.timer, lives:S.lives, showHint:S.showHint}; S = Object.assign(fresh(), keep); render(); },
   again: () => { startGame(); },
 };
 function keepOpen(){ render(); const d = $('details'); if(d) d.open = true; }
@@ -669,13 +779,15 @@ document.addEventListener('click', e => {
   ACT[b.dataset.act](b.dataset.v);
 });
 document.addEventListener('input', e => {
+  if(e.target.id === 'customText'){ countCustom(); return; }
   const i = e.target.dataset && e.target.dataset.name; if(i !== undefined){ S.names[+i] = e.target.value; save(); }
 });
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;
   if($('#modalHost').firstChild){ if(e.key==='Escape') closeModal(); return; }
+  if(e.key==='f' && e.target.tagName!=='INPUT' && e.target.tagName!=='TEXTAREA' && S.phase!=='hang'){ ACT.fs(); return; }
   const tag = e.target.tagName;
-  if(tag === 'INPUT') return;
+  if(tag === 'INPUT' || tag === 'TEXTAREA') return;
   if(S.phase==='hang'){
     if(/^[a-zA-Z]$/.test(e.key)) guess(e.key.toLowerCase());
     else if(e.key==='Enter' && S.hang.done && tag!=='BUTTON') nextHang();
@@ -685,6 +797,8 @@ document.addEventListener('keydown', e => {
   } else if(S.phase==='pk' && S.pk.judged && e.key==='Enter' && tag!=='BUTTON'){ nextPk(); }
 });
 
+document.documentElement.lang = LANG==='en' ? 'en' : 'zh-Hant';
+if(S.src==='custom' && !customCount()) S.src = 'base';
 render();
 if(S.phase==='pk' && !S.pk.judged) startTimer();
 </script>
